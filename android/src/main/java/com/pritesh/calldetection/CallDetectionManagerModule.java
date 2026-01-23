@@ -1,11 +1,8 @@
 package com.pritesh.calldetection;
 
-import android.app.Activity;
-import android.app.Application;
 import android.content.Context;
-import android.os.Bundle;
-import android.telephony.PhoneStateListener;
-import android.telephony.TelephonyManager;
+import android.media.AudioManager;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 
@@ -16,18 +13,11 @@ import com.facebook.react.bridge.ReactMethod;
 import java.util.HashMap;
 import java.util.Map;
 
-public class CallDetectionManagerModule
-        extends ReactContextBaseJavaModule
-        implements Application.ActivityLifecycleCallbacks,
-        CallDetectionPhoneStateListener.PhoneCallStateUpdate {
+public class CallDetectionManagerModule extends ReactContextBaseJavaModule implements AudioManager.OnAudioFocusChangeListener {
 
-    private boolean wasAppInOffHook = false;
-    private boolean wasAppInRinging = false;
     private ReactApplicationContext reactContext;
-    private TelephonyManager telephonyManager;
-    private CallStateUpdateActionModule jsModule = null;
-    private CallDetectionPhoneStateListener callDetectionPhoneStateListener;
-    private Activity activity = null;
+    private AudioManager audioManager;
+    private CallStateUpdateActionModule jsModule;
 
     public CallDetectionManagerModule(ReactApplicationContext reactContext) {
         super(reactContext);
@@ -41,101 +31,55 @@ public class CallDetectionManagerModule
 
     @ReactMethod
     public void startListener() {
-        if (activity == null) {
-            activity = getCurrentActivity();
-            if (activity != null) {
-                activity.getApplication().registerActivityLifecycleCallbacks(this);
-            }
+        if (audioManager == null) {
+            audioManager = (AudioManager) this.reactContext.getSystemService(Context.AUDIO_SERVICE);
         }
 
-        telephonyManager = (TelephonyManager) this.reactContext.getSystemService(
-                Context.TELEPHONY_SERVICE);
-        callDetectionPhoneStateListener = new CallDetectionPhoneStateListener(this);
-        telephonyManager.listen(callDetectionPhoneStateListener,
-                PhoneStateListener.LISTEN_CALL_STATE);
+        int result = audioManager.requestAudioFocus(
+                this,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN);
+
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            Log.d("CallDetectionManager", "Audio focus granted");
+        } else {
+            Log.d("CallDetectionManager", "Audio focus request failed");
+        }
     }
 
     @ReactMethod
     public void stopListener() {
-        if (telephonyManager != null && callDetectionPhoneStateListener != null) {
-            telephonyManager.listen(callDetectionPhoneStateListener,
-                    PhoneStateListener.LISTEN_NONE);
+        if (audioManager != null) {
+            audioManager.abandonAudioFocus(this);
+            audioManager = null;
         }
-        telephonyManager = null;
-        callDetectionPhoneStateListener = null;
+    }
+
+    @Override
+    public void onAudioFocusChange(int focusChange) {
+        switch (focusChange) {
+            case AudioManager.AUDIOFOCUS_GAIN:
+                Log.d("CallDetectionManager", "Audio focus gained");
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS:
+                Log.d("CallDetectionManager", "Audio focus lost");
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+                Log.d("CallDetectionManager", "Audio focus lost transiently");
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                Log.d("CallDetectionManager", "Audio focus lost transiently can duck");
+                break;
+        }
+
+        jsModule = this.reactContext.getJSModule(CallStateUpdateActionModule.class);
+        jsModule.callStateUpdated("AudioFocusChange", String.valueOf(focusChange));
     }
 
     @Override
     public @NonNull
     Map<String, Object> getConstants() {
         Map<String, Object> map = new HashMap<>();
-        map.put("Incoming", "Incoming");
-        map.put("Offhook", "Offhook");
-        map.put("Disconnected", "Disconnected");
-        map.put("Missed", "Missed");
         return map;
-    }
-
-    // Activity Lifecycle Methods
-    @Override
-    public void onActivityCreated(Activity activity, Bundle savedInstanceType) {
-    }
-
-    @Override
-    public void onActivityStarted(Activity activity) {
-    }
-
-    @Override
-    public void onActivityResumed(Activity activity) {
-    }
-
-    @Override
-    public void onActivityPaused(Activity activity) {
-    }
-
-    @Override
-    public void onActivityStopped(Activity activity) {
-    }
-
-    @Override
-    public void onActivitySaveInstanceState(Activity activity, Bundle outState) {
-    }
-
-    @Override
-    public void onActivityDestroyed(Activity activity) {
-    }
-
-    @Override
-    public void phoneCallStateUpdated(int state, String phoneNumber) {
-        jsModule = this.reactContext.getJSModule(CallStateUpdateActionModule.class);
-
-        switch (state) {
-            //Hangup
-            case TelephonyManager.CALL_STATE_IDLE:
-                if (wasAppInOffHook) {
-                    // if there was an ongoing call and the call state switches to idle, the call must have gotten disconnected
-                    jsModule.callStateUpdated("Disconnected", phoneNumber);
-                } else if (wasAppInRinging) {
-                    // if the phone was ringing but there was no actual ongoing call, it must have gotten missed
-                    jsModule.callStateUpdated("Missed", phoneNumber);
-                }
-
-                //reset device state
-                wasAppInRinging = false;
-                wasAppInOffHook = false;
-                break;
-            //Outgoing
-            case TelephonyManager.CALL_STATE_OFFHOOK:
-                //Device call state: Off-hook. At least one call exists that is dialing, active, or on hold, and no calls are ringing or waiting.
-                wasAppInOffHook = true;
-                jsModule.callStateUpdated("Offhook", phoneNumber);
-                break;
-            //Incoming
-            case TelephonyManager.CALL_STATE_RINGING:
-                // Device call state: Ringing. A new call arrived and is ringing or waiting. In the latter case, another call is already active.
-                wasAppInRinging = true;
-                jsModule.callStateUpdated("Incoming", phoneNumber);
-                break;
-        }
     }
 }

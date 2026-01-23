@@ -48,18 +48,18 @@ class CallDetectorManager {
     }
     else {
       if (NativeCallDetectorAndroid) {
-        // Always request READ_PHONE_STATE permission on Android since TelephonyManager requires it
-        // This prevents crashes on Android 10+ where the permission must be granted at runtime
-        requestPermissionsAndroid(permissionMessage)
-          .then((permissionGrantedReadState) => {
-            if (permissionGrantedReadState) {
-              // Only start the listener if permission was granted
-              NativeCallDetectorAndroid.startListener();
-            } else {
-              permissionDeniedCallback(permissionDenied)
-            }
-          })
-          .catch(permissionDeniedCallback)
+        if (readPhoneNumberAndroid) {
+
+          requestPermissionsAndroid(permissionMessage)
+            .then((permissionGrantedReadState) => {
+              if (!permissionGrantedReadState) {
+                permissionDeniedCallback(permissionDenied)
+              }
+            })
+            .catch(permissionDeniedCallback)
+
+        }
+        NativeCallDetectorAndroid.startListener();
       }
       CallStateUpdateActionModule.callback = callback
     }
