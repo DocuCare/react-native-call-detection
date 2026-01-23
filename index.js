@@ -9,13 +9,15 @@ import {
 } from 'react-native'
 export const permissionDenied = 'PERMISSION DENIED'
 
-const BatchedBridge = require('react-native/Libraries/BatchedBridge/BatchedBridge')
+// Use the new registerCallableModule API that works with both old bridge and New Architecture (Bridgeless)
+// This fixes "BatchedBridge.registerCallableModule is not a function" error on React Native 0.79+
+const registerCallableModule = require('react-native/Libraries/Core/registerCallableModule').default
 
 const NativeCallDetector = NativeModules.CallDetectionManager
 const NativeCallDetectorAndroid = NativeModules.CallDetectionManagerAndroid
 
 var CallStateUpdateActionModule = require('./CallStateUpdateActionModule')
-BatchedBridge.registerCallableModule('CallStateUpdateActionModule', CallStateUpdateActionModule)
+registerCallableModule('CallStateUpdateActionModule', CallStateUpdateActionModule)
 
 // https://stackoverflow.com/questions/13154445/how-to-get-phone-number-from-an-incoming-call : Amjad Alwareh's answer.
 const requestPermissionsAndroid = (permissionMessage) => {
